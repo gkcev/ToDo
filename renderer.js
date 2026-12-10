@@ -52,6 +52,105 @@ function updateBadges() {
   $('badge-notes').textContent = data.notes.length || '';
 }
 
+/* ---------- Biçimli görünüm (basit markdown) ---------- */
+const URL_RE = /(https?:\/\/[^\s)]+)/;
+
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  // **kalın**, `kod` ve linkleri ayır; geri kalanı düz metin
+  for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`|https?:\/\/[^\s)]+)/)) {
+    if (!part) continue;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) frag.append(el('strong', { textContent: part.slice(2, -2) }));
+    else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) frag.append(el('code', { textContent: part.slice(1, -1) }));
+    else if (URL_RE.test(part) && part.match(URL_RE)[0] === part) {
+      const a = el('a', { textContent: part, href: '#' });
+      a.addEventListener('click', (e) => { e.preventDefault(); window.store.openUrl(part); });
+      frag.append(a);
+    } else frag.append(part);
+  }
+  return frag;
+}
+
+const indentOf = (s) => s.match(/^[\t ]*/)[0].replace(/\t/g, '    ').length;
+const LIST_RE = /^([\t ]*)([-*•◦▪]|\d+[.)]?)[\t ]+(.*)$/;
+const splitRow = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+function renderMarkdown(src, box) {
+  box.innerHTML = '';
+  const lines = (src || '').replace(/\r/g, '').split('\n');
+  let stack = []; // açık listeler: {indent, list}
+  const closeLists = () => { stack = []; };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) { closeLists(); continue; }
+
+    let m;
+    if ((m = t.match(/^(#{1,3})\s+(.*)$/))) {
+      closeLists();
+      box.append(el('h' + (m[1].length + 1), {}, inline(m[2])));
+      continue;
+    }
+    if (/^(-{3,}|_{3,}|\*{3,})$/.test(t)) { closeLists(); box.append(el('hr')); continue; }
+    if (t.startsWith('|')) {
+      closeLists();
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) rows.push(lines[i++].trim());
+      i--;
+      const table = el('table');
+      let header = true;
+      for (const r of rows) {
+        if (/^\|?[\s:|-]+\|?$/.test(r) && r.includes('-')) continue; // ayraç satırı
+        const tr = el('tr');
+        for (const c of splitRow(r)) tr.append(el(header ? 'th' : 'td', {}, inline(c)));
+        (header ? table.createTHead() : (table.tBodies[0] || table.createTBody())).append(tr);
+        header = false;
+      }
+      box.append(el('div', { className: 'table-wrap' }, table));
+      continue;
+    }
+    if ((m = line.match(LIST_RE)) && (/^[-*•◦▪]$/.test(m[2]) || /^\d+[.)]$/.test(m[2]) || /\t/.test(line))) {
+      const indent = indentOf(line) + (m[2] === '◦' || m[2] === '▪' ? 2 : 0);
+      const ordered = /^\d/.test(m[2]);
+      const tag = ordered ? 'ol' : 'ul';
+      while (stack.length && stack[stack.length - 1].indent > indent) stack.pop();
+      let top = stack[stack.length - 1];
+      if (top && top.indent === indent && top.list.tagName.toLowerCase() !== tag) { stack.pop(); top = stack[stack.length - 1]; }
+      if (!top || top.indent < indent) {
+        const list = el(tag);
+        if (ordered) list.start = parseInt(m[2], 10) || 1;
+        const parentLi = top && top.list.lastElementChild;
+        (parentLi || box).append(list);
+        stack.push({ indent, list });
+        top = stack[stack.length - 1];
+      }
+      top.list.append(el('li', {}, inline(m[3])));
+      continue;
+    }
+    if (t.startsWith('>')) { closeLists(); box.append(el('blockquote', {}, inline(t.replace(/^>\s?/, '')))); continue; }
+    closeLists();
+    box.append(el('p', {}, inline(t)));
+  }
+  if (!box.childNodes.length) box.append(el('p', { className: 'muted', textContent: 'Boş. Yazmak için çift tıkla ya da Düzenle\'ye bas.' }));
+}
+
+/* Görüntüle / Düzenle anahtarı */
+function makeModeToggle(viewId, textareaId, buttonId, getText) {
+  const state = { editing: false };
+  const apply = () => {
+    $(viewId).classList.toggle('hidden', state.editing);
+    $(textareaId).classList.toggle('hidden', !state.editing);
+    $(buttonId).textContent = state.editing ? 'Görüntüle' : 'Düzenle';
+    if (!state.editing) renderMarkdown(getText(), $(viewId));
+  };
+  const set = (editing) => { state.editing = editing; apply(); if (editing) $(textareaId).focus(); };
+  $(buttonId).addEventListener('click', () => set(!state.editing));
+  $(viewId).addEventListener('dblclick', () => set(true));
+  // Farklı bir kayda geçerken: içerik varsa görünüm, boşsa düzenleme modu
+  return (text) => { state.editing = !(text || '').trim(); apply(); };
+}
+
 /* ---------- Sekmeler ---------- */
 function showView(name) {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
@@ -175,6 +274,8 @@ $('note-new').addEventListener('click', () => {
 
 $('note-search').addEventListener('input', renderNoteList);
 
+const resetNoteMode = makeModeToggle('note-view', 'note-body', 'note-mode', () => currentNote()?.body || '');
+
 for (const [id, field] of [['note-title', 'title'], ['note-body', 'body']]) {
   $(id).addEventListener('input', () => {
     const n = currentNote();
@@ -237,6 +338,7 @@ function renderNotes() {
   $('note-title').value = n.title;
   $('note-body').value = n.body || '';
   $('note-saved').textContent = '';
+  resetNoteMode(n.body);
 }
 
 /* ---------- Toplantı notları ---------- */
@@ -265,6 +367,8 @@ for (const [id, field] of [
     if (field === 'title' || field === 'date') renderMeetingList();
   });
 }
+
+const resetMeetingMode = makeModeToggle('meeting-view', 'meeting-notes', 'meeting-mode', () => currentMeeting()?.notes || '');
 
 $('meeting-delete').addEventListener('click', () => {
   const m = currentMeeting();
@@ -300,6 +404,7 @@ function renderMeetings() {
   $('meeting-people').value = m.people || '';
   $('meeting-notes').value = m.notes || '';
   $('meeting-saved').textContent = '';
+  resetMeetingMode(m.notes);
 }
 
 /* ---------- Linkler ---------- */

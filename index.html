@@ -47,9 +47,11 @@
         <p class="muted empty">Soldan bir not seç ya da yenisini oluştur.</p>
         <div class="editor-body hidden">
           <input id="note-title" class="title-input" placeholder="Başlık" />
-          <textarea id="note-body" placeholder="Bilgi, karar, hatırlatma…"></textarea>
+          <div id="note-view" class="md-view hidden" title="Düzenlemek için çift tıkla"></div>
+          <textarea id="note-body" placeholder="Bilgi, karar, hatırlatma…  (# başlık, - madde, **kalın**, | tablo |)"></textarea>
           <div class="row end">
             <span id="note-saved" class="muted"></span>
+            <button id="note-mode" class="mode-btn">Düzenle</button>
             <button id="note-to-task" title="Bu notu görev listesine taşı">Göreve çevir</button>
             <button id="note-delete" class="danger">Sil</button>
           </div>
@@ -73,9 +75,11 @@
             <input id="meeting-date" type="date" />
           </div>
           <input id="meeting-people" placeholder="Katılımcılar (virgülle)" />
-          <textarea id="meeting-notes" placeholder="Notlar, kararlar, aksiyonlar…"></textarea>
+          <div id="meeting-view" class="md-view hidden" title="Düzenlemek için çift tıkla"></div>
+          <textarea id="meeting-notes" placeholder="Notlar, kararlar, aksiyonlar…  (# başlık, - madde, **kalın**, | tablo |)"></textarea>
           <div class="row end">
             <span id="meeting-saved" class="muted"></span>
+            <button id="meeting-mode" class="mode-btn">Düzenle</button>
             <button id="meeting-delete" class="danger">Sil</button>
           </div>
         </div>
