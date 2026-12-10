@@ -3,6 +3,7 @@
 Electron ile yazılmış, sade bir masaüstü uygulaması. Üç bölümü var:
 
 - **Görevler**: Görev ekle, durumunu seç (Yapılacak / Devam ediyor / Beklemede / Tamamlandı), not ekle, duruma göre filtrele.
+- **Notlar**: Görev olmayan bilgiler için not defteri. Arama yapılabilir. Görevler "Not'a taşı" ile buraya, notlar "Göreve çevir" ile görevlere taşınabilir.
 - **Toplantı Notları**: Başlık, tarih, katılımcılar ve serbest notlar. Yazdıkça otomatik kaydedilir.
 - **Önemli Linkler**: Timesheet, SharePoint gibi linkler. Tıklayınca varsayılan tarayıcıda açılır. Düzenleyebilir, sırasını değiştirebilir ve silebilirsin.
 

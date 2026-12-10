@@ -8,7 +8,7 @@ function loadData() {
   try {
     return JSON.parse(fs.readFileSync(dataFile(), 'utf8'));
   } catch {
-    return { tasks: [], meetings: [], links: [] };
+    return { tasks: [], notes: [], meetings: [], links: [] };
   }
 }
 
@@ -42,7 +42,21 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
+// Tek kopya: iki pencere aynı dosyaya yazıp birbirinin değişikliğini ezmesin.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return createWindow();
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+}
+
 app.whenReady().then(() => {
+  if (!gotLock) return;
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

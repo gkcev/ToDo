@@ -1,97 +1,148 @@
 const STATUSES = ['Yapılacak', 'Devam ediyor', 'Beklemede', 'Tamamlandı'];
 
-let data = { tasks: [], meetings: [] };
+let data = { tasks: [], notes: [], meetings: [], links: [] };
+let taskFilter = 'all';
+let selectedNoteId = null;
 let selectedMeetingId = null;
+let editingLinkId = null;
 let saveTimer = null;
+let toastTimer = null;
 
 const $ = (id) => document.getElementById(id);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const nowIso = () => new Date().toISOString();
 const today = () => new Date().toISOString().slice(0, 10);
 const fmt = (iso) => new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+const fmtDate = (iso) => new Date(iso).toLocaleDateString('tr-TR');
 
-function save() {
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  e.append(...children);
+  return e;
+}
+
+function save(savedLabelId) {
   clearTimeout(saveTimer);
+  if (savedLabelId) $(savedLabelId).textContent = 'Kaydediliyor…';
   saveTimer = setTimeout(async () => {
     await window.store.save(data);
-    if (selectedMeetingId) $('meeting-saved').textContent = 'Kaydedildi';
+    for (const id of ['note-saved', 'meeting-saved']) {
+      if ($(id).textContent) $(id).textContent = 'Kaydedildi';
+    }
   }, 300);
 }
 
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+}
+
+function autosize(t) {
+  t.style.height = 'auto';
+  t.style.height = t.scrollHeight + 'px';
+}
+
+function updateBadges() {
+  const open = data.tasks.filter((t) => t.status !== 'Tamamlandı').length;
+  $('badge-tasks').textContent = open || '';
+  $('badge-notes').textContent = data.notes.length || '';
+}
+
 /* ---------- Sekmeler ---------- */
-document.querySelectorAll('.tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
-    document.querySelectorAll('.view').forEach((v) =>
-      v.classList.toggle('active', v.id === 'view-' + btn.dataset.view)
-    );
-  });
-});
+function showView(name) {
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+  if (name === 'tasks') document.querySelectorAll('.task-note').forEach(autosize);
+}
+document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => showView(btn.dataset.view)));
 
 /* ---------- Görevler ---------- */
 $('task-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const title = $('task-title').value.trim();
   if (!title) return;
-  data.tasks.unshift({
-    id: uid(),
-    title,
-    status: 'Yapılacak',
-    note: '',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  });
+  data.tasks.unshift({ id: uid(), title, status: 'Yapılacak', note: '', createdAt: nowIso(), updatedAt: nowIso() });
   $('task-title').value = '';
   save();
   renderTasks();
 });
 
-$('task-filter').addEventListener('change', renderTasks);
+$('task-filter').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  taskFilter = chip.dataset.filter;
+  document.querySelectorAll('#task-filter .chip').forEach((c) => c.classList.toggle('active', c === chip));
+  renderTasks();
+});
 
 function updateTask(task, fields) {
-  Object.assign(task, fields, { updatedAt: new Date().toISOString() });
+  Object.assign(task, fields, { updatedAt: nowIso() });
   save();
 }
 
+function taskToNote(task) {
+  const note = { id: uid(), title: task.title, body: task.note || '', createdAt: task.createdAt, updatedAt: nowIso() };
+  data.notes.unshift(note);
+  data.tasks = data.tasks.filter((t) => t !== task);
+  save();
+  renderTasks();
+  renderNotes();
+  toast(`"${task.title}" Notlar'a taşındı`);
+}
+
 function renderTasks() {
-  const filter = $('task-filter').value;
   const list = $('task-list');
   list.innerHTML = '';
+  updateBadges();
 
-  const visible = data.tasks.filter((t) => filter === 'all' || t.status === filter);
+  const visible = data.tasks.filter((t) => taskFilter === 'all' || t.status === taskFilter);
   const open = data.tasks.filter((t) => t.status !== 'Tamamlandı').length;
-  $('task-count').textContent = `${open} açık / ${data.tasks.length} toplam`;
+  $('task-count').textContent = `${open} açık · ${data.tasks.length} toplam`;
+
+  if (!visible.length) {
+    list.append(el('p', { className: 'muted empty', textContent: data.tasks.length ? 'Bu filtrede görev yok.' : 'Henüz görev yok. Yukarıdan ekleyebilirsin.' }));
+    return;
+  }
 
   for (const task of visible) {
-    const li = document.createElement('li');
-    li.className = 'task';
+    const li = el('li', { className: 'task' });
     li.dataset.status = task.status;
 
-    const head = document.createElement('div');
-    head.className = 'task-head';
-
-    const title = document.createElement('input');
-    title.className = 'task-title';
-    title.value = task.title;
+    const title = el('input', { className: 'task-title', value: task.title, title: 'Başlığı düzenlemek için tıkla' });
     title.addEventListener('input', () => updateTask(task, { title: title.value }));
 
-    const status = document.createElement('select');
-    for (const s of STATUSES) {
-      const o = document.createElement('option');
-      o.value = o.textContent = s;
-      if (s === task.status) o.selected = true;
-      status.appendChild(o);
-    }
+    const status = el('select', { className: 'status-pill', title: 'Durum' });
+    for (const s of STATUSES) status.append(el('option', { value: s, textContent: s, selected: s === task.status }));
     status.addEventListener('change', () => {
       updateTask(task, { status: status.value });
       renderTasks();
     });
 
-    const noteBtn = document.createElement('button');
-    noteBtn.textContent = task.note ? 'Not ●' : 'Not';
+    const noteWrap = el('div', { className: 'task-note-wrap' });
+    const note = el('textarea', { className: 'task-note', placeholder: 'Not yaz…', value: task.note || '', rows: 1 });
+    noteWrap.append(el('div', { className: 'note-label', textContent: 'Not' }), note);
+    noteWrap.classList.toggle('hidden', !task.note);
 
-    const del = document.createElement('button');
-    del.textContent = 'Sil';
-    del.className = 'danger';
+    const noteBtn = el('button', { className: 'ghost', textContent: task.note ? 'Notu gizle' : '+ Not', title: 'Not ekle / gizle' });
+    noteBtn.addEventListener('click', () => {
+      const hide = !noteWrap.classList.contains('hidden');
+      noteWrap.classList.toggle('hidden', hide);
+      noteBtn.textContent = hide ? (note.value ? 'Notu göster' : '+ Not') : 'Notu gizle';
+      if (!hide) { autosize(note); note.focus(); }
+    });
+    note.addEventListener('input', () => {
+      autosize(note);
+      updateTask(task, { note: note.value });
+    });
+
+    const toNoteBtn = el('button', { className: 'ghost', textContent: 'Not\'a taşı', title: 'Bu bir görev değil, bilgi: Notlar sekmesine taşı' });
+    toNoteBtn.addEventListener('click', () => taskToNote(task));
+
+    const del = el('button', { className: 'ghost danger', textContent: 'Sil' });
     del.addEventListener('click', () => {
       if (!confirm(`"${task.title}" silinsin mi?`)) return;
       data.tasks = data.tasks.filter((t) => t !== task);
@@ -99,32 +150,98 @@ function renderTasks() {
       renderTasks();
     });
 
-    head.append(title, status, noteBtn, del);
+    const head = el('div', { className: 'task-head' },
+      title, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
+    const meta = el('div', { className: 'task-meta muted', textContent: `Oluşturuldu ${fmt(task.createdAt)} · Güncellendi ${fmt(task.updatedAt)}` });
 
-    const note = document.createElement('textarea');
-    note.className = 'task-note';
-    note.placeholder = 'Bu görevle ilgili not…';
-    note.value = task.note || '';
-    note.classList.toggle('hidden', !task.note);
-    note.addEventListener('input', () => {
-      updateTask(task, { note: note.value });
-      noteBtn.textContent = note.value ? 'Not ●' : 'Not';
-    });
-    noteBtn.addEventListener('click', () => {
-      note.classList.toggle('hidden');
-      if (!note.classList.contains('hidden')) note.focus();
-    });
+    li.append(head, noteWrap, meta);
+    list.append(li);
+  }
+  requestAnimationFrame(() => document.querySelectorAll('.task-note').forEach(autosize));
+}
 
-    const meta = document.createElement('div');
-    meta.className = 'task-meta muted';
-    meta.textContent = `Oluşturuldu: ${fmt(task.createdAt)} · Güncellendi: ${fmt(task.updatedAt)}`;
+/* ---------- Notlar ---------- */
+const currentNote = () => data.notes.find((n) => n.id === selectedNoteId);
 
-    li.append(head, note, meta);
-    list.appendChild(li);
+$('note-new').addEventListener('click', () => {
+  const n = { id: uid(), title: '', body: '', createdAt: nowIso(), updatedAt: nowIso() };
+  data.notes.unshift(n);
+  selectedNoteId = n.id;
+  $('note-search').value = '';
+  save();
+  renderNotes();
+  $('note-title').focus();
+});
+
+$('note-search').addEventListener('input', renderNoteList);
+
+for (const [id, field] of [['note-title', 'title'], ['note-body', 'body']]) {
+  $(id).addEventListener('input', () => {
+    const n = currentNote();
+    if (!n) return;
+    n[field] = $(id).value;
+    n.updatedAt = nowIso();
+    save('note-saved');
+    renderNoteList();
+  });
+}
+
+$('note-to-task').addEventListener('click', () => {
+  const n = currentNote();
+  if (!n) return;
+  data.tasks.unshift({ id: uid(), title: n.title || '(başlıksız)', status: 'Yapılacak', note: n.body, createdAt: n.createdAt, updatedAt: nowIso() });
+  data.notes = data.notes.filter((x) => x !== n);
+  selectedNoteId = null;
+  save();
+  renderNotes();
+  renderTasks();
+  toast(`"${n.title || '(başlıksız)'}" Görevler'e taşındı`);
+});
+
+$('note-delete').addEventListener('click', () => {
+  const n = currentNote();
+  if (!n || !confirm(`"${n.title || '(başlıksız)'}" silinsin mi?`)) return;
+  data.notes = data.notes.filter((x) => x !== n);
+  selectedNoteId = null;
+  save();
+  renderNotes();
+});
+
+function renderNoteList() {
+  const list = $('note-list');
+  list.innerHTML = '';
+  updateBadges();
+  const q = $('note-search').value.trim().toLocaleLowerCase('tr');
+  const shown = data.notes.filter((n) => !q || `${n.title}\n${n.body}`.toLocaleLowerCase('tr').includes(q));
+  if (!shown.length) {
+    list.append(el('p', { className: 'muted', textContent: q ? 'Eşleşen not yok.' : 'Henüz not yok.' }));
+    return;
+  }
+  for (const n of shown) {
+    const preview = (n.body || '').split('\n').find((l) => l.trim()) || fmtDate(n.updatedAt);
+    const li = el('li', {},
+      el('span', { className: 'item-title', textContent: n.title || '(başlıksız)' }),
+      el('span', { className: 'item-preview muted', textContent: preview }));
+    li.classList.toggle('active', n.id === selectedNoteId);
+    li.addEventListener('click', () => { selectedNoteId = n.id; renderNotes(); });
+    list.append(li);
   }
 }
 
+function renderNotes() {
+  renderNoteList();
+  const n = currentNote();
+  document.querySelector('#note-editor .empty').classList.toggle('hidden', !!n);
+  document.querySelector('#note-editor .editor-body').classList.toggle('hidden', !n);
+  if (!n) return;
+  $('note-title').value = n.title;
+  $('note-body').value = n.body || '';
+  $('note-saved').textContent = '';
+}
+
 /* ---------- Toplantı notları ---------- */
+const currentMeeting = () => data.meetings.find((m) => m.id === selectedMeetingId);
+
 $('meeting-new').addEventListener('click', () => {
   const m = { id: uid(), title: 'Yeni toplantı', date: today(), people: '', notes: '' };
   data.meetings.unshift(m);
@@ -133,10 +250,6 @@ $('meeting-new').addEventListener('click', () => {
   renderMeetings();
   $('meeting-title').select();
 });
-
-function currentMeeting() {
-  return data.meetings.find((m) => m.id === selectedMeetingId);
-}
 
 for (const [id, field] of [
   ['meeting-title', 'title'],
@@ -148,8 +261,7 @@ for (const [id, field] of [
     const m = currentMeeting();
     if (!m) return;
     m[field] = $(id).value;
-    $('meeting-saved').textContent = 'Kaydediliyor…';
-    save();
+    save('meeting-saved');
     if (field === 'title' || field === 'date') renderMeetingList();
   });
 }
@@ -168,18 +280,12 @@ function renderMeetingList() {
   list.innerHTML = '';
   const sorted = [...data.meetings].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   for (const m of sorted) {
-    const li = document.createElement('li');
+    const li = el('li', {},
+      el('span', { className: 'item-title', textContent: m.title || '(başlıksız)' }),
+      el('span', { className: 'item-preview muted', textContent: m.date ? fmtDate(m.date) : '' }));
     li.classList.toggle('active', m.id === selectedMeetingId);
-    li.textContent = m.title || '(başlıksız)';
-    const d = document.createElement('span');
-    d.className = 'muted';
-    d.textContent = m.date ? new Date(m.date).toLocaleDateString('tr-TR') : '';
-    li.appendChild(d);
-    li.addEventListener('click', () => {
-      selectedMeetingId = m.id;
-      renderMeetings();
-    });
-    list.appendChild(li);
+    li.addEventListener('click', () => { selectedMeetingId = m.id; renderMeetings(); });
+    list.append(li);
   }
 }
 
@@ -202,8 +308,6 @@ function normalizeUrl(u) {
   return /^https?:\/\//i.test(u) ? u : 'https://' + u;
 }
 
-let editingLinkId = null;
-
 $('link-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const url = $('link-url').value.trim();
@@ -225,33 +329,20 @@ function renderLinks() {
   const list = $('link-list');
   list.innerHTML = '';
   if (!data.links.length) {
-    list.innerHTML = '<p class="muted empty">Henüz link yok. Timesheet, SharePoint gibi linklerini yukarıdan ekle.</p>';
+    list.append(el('p', { className: 'muted empty', textContent: 'Henüz link yok. Timesheet, SharePoint gibi linklerini yukarıdan ekle.' }));
     return;
   }
   data.links.forEach((link, i) => {
-    const li = document.createElement('li');
-    li.className = 'link';
-
-    const info = document.createElement('div');
-    info.className = 'link-info';
-    info.title = 'Tarayıcıda aç';
-    const name = document.createElement('span');
-    name.className = 'link-name';
-    name.textContent = link.name;
-    const url = document.createElement('span');
-    url.className = 'link-url muted';
-    url.textContent = link.url;
-    info.append(name, url);
+    const info = el('div', { className: 'link-info', title: 'Tarayıcıda aç' },
+      el('span', { className: 'link-name', textContent: link.name }),
+      el('span', { className: 'link-url muted', textContent: link.url }));
     info.addEventListener('click', () => window.store.openUrl(link.url));
 
-    const mk = (label, fn, cls) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      if (cls) b.className = cls;
+    const mk = (label, fn, cls = 'ghost') => {
+      const b = el('button', { className: cls, textContent: label });
       b.addEventListener('click', fn);
       return b;
     };
-
     const up = mk('↑', () => {
       if (i === 0) return;
       [data.links[i - 1], data.links[i]] = [data.links[i], data.links[i - 1]];
@@ -270,10 +361,9 @@ function renderLinks() {
       data.links = data.links.filter((l) => l !== link);
       save();
       renderLinks();
-    }, 'danger');
+    }, 'ghost danger');
 
-    li.append(info, up, edit, del);
-    list.appendChild(li);
+    list.append(el('li', { className: 'link' }, info, up, edit, del));
   });
 }
 
@@ -281,9 +371,11 @@ function renderLinks() {
 (async () => {
   data = await window.store.load();
   data.tasks ||= [];
+  data.notes ||= [];
   data.meetings ||= [];
   data.links ||= [];
   renderTasks();
+  renderNotes();
   renderMeetings();
   renderLinks();
 })();

@@ -1,28 +1,46 @@
 :root {
-  --bg: #f6f6f4;
+  --bg: #f4f4f2;
   --panel: #ffffff;
-  --text: #222;
-  --muted: #888;
-  --border: #ddd;
+  --text: #1f1f1f;
+  --muted: #8a8a8a;
+  --border: #e2e2df;
   --accent: #3b6fd8;
+  --accent-soft: rgba(59, 111, 216, 0.1);
   --danger: #c0392b;
+  --note-bg: #faf7ef;
+  --note-edge: #e6c86e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+
+  --st-todo: #7d7d7d;
+  --st-doing: #3b6fd8;
+  --st-wait: #c98a00;
+  --st-done: #2e9e5b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1c1e;
-    --panel: #2a2a2d;
-    --text: #eee;
-    --muted: #999;
-    --border: #3a3a3d;
+    --bg: #1b1b1d;
+    --panel: #26262a;
+    --text: #ececec;
+    --muted: #9a9a9a;
+    --border: #36363b;
     --accent: #6c9bff;
+    --accent-soft: rgba(108, 155, 255, 0.14);
     --danger: #ff6b5b;
+    --note-bg: #2d2a22;
+    --note-edge: #a8893a;
+    --shadow: none;
+
+    --st-todo: #a0a0a0;
+    --st-doing: #6c9bff;
+    --st-wait: #e0b13a;
+    --st-done: #4cc27f;
   }
 }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background: var(--bg);
   color: var(--text);
   height: 100vh;
@@ -35,20 +53,41 @@ input, select, textarea, button {
   color: inherit;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 7px 10px;
 }
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 button { cursor: pointer; }
 button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+button.primary:hover { filter: brightness(1.08); }
 button.danger { color: var(--danger); }
 button.full { width: 100%; }
-textarea { resize: vertical; }
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 4px 8px;
+  font-size: 12px;
+}
+button.ghost:hover { color: var(--text); border-color: var(--border); background: var(--panel); }
+button.ghost.danger:hover { color: var(--danger); }
+textarea { resize: vertical; line-height: 1.5; }
 
+.muted { color: var(--muted); font-size: 12px; }
+.hidden { display: none !important; }
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row.end { justify-content: flex-end; }
+.row > input { flex: 1; }
+
+/* ---------- Sekmeler ---------- */
 .tabs {
   display: flex;
-  gap: 4px;
-  padding: 10px 16px 0;
+  gap: 2px;
+  padding: 10px 20px 0;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 .tab {
   border: none;
@@ -56,74 +95,195 @@ textarea { resize: vertical; }
   border-radius: 0;
   background: none;
   padding: 8px 14px;
+  color: var(--muted);
 }
-.tab.active { border-bottom-color: var(--accent); font-weight: 600; }
+.tab:hover { color: var(--text); }
+.tab.active { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+.badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 9px;
+  background: var(--border);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.badge:empty { display: none; }
 
-.view { display: none; padding: 16px; flex: 1; overflow: auto; }
+.view { display: none; padding: 20px; flex: 1; overflow: auto; }
 .view.active { display: block; }
 
-.row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-.row.end { justify-content: flex-end; }
-.row > input { flex: 1; }
-.filters { justify-content: space-between; }
-.muted { color: var(--muted); font-size: 12px; }
-.hidden { display: none !important; }
+/* ---------- Ekleme çubuğu & filtre ---------- */
+.add-bar { display: flex; gap: 8px; margin-bottom: 14px; }
+.add-bar input { flex: 1; padding: 10px 12px; }
 
-.list { list-style: none; margin: 0; padding: 0; }
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
-/* Görev kartı */
+/* ---------- Görev kartı ---------- */
 .task {
+  --st: var(--st-todo);
   background: var(--panel);
   border: 1px solid var(--border);
-  border-left: 4px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin-bottom: 8px;
+  border-left: 4px solid var(--st);
+  border-radius: 8px;
+  padding: 12px 14px 10px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
 }
-.task[data-status="Yapılacak"]    { border-left-color: #999; }
-.task[data-status="Devam ediyor"] { border-left-color: #3b6fd8; }
-.task[data-status="Beklemede"]    { border-left-color: #e0a100; }
-.task[data-status="Tamamlandı"]   { border-left-color: #2e9e5b; }
+.task[data-status="Devam ediyor"] { --st: var(--st-doing); }
+.task[data-status="Beklemede"]    { --st: var(--st-wait); }
+.task[data-status="Tamamlandı"]   { --st: var(--st-done); }
 .task[data-status="Tamamlandı"] .task-title { text-decoration: line-through; color: var(--muted); }
 
-.task-head { display: flex; gap: 8px; align-items: center; }
-.task-title { flex: 1; border: none; background: none; padding: 4px 0; font-weight: 500; }
-.task-title:focus { outline: none; border-bottom: 1px solid var(--accent); }
-.task-head button { padding: 4px 8px; font-size: 12px; }
-.task-note { width: 100%; margin-top: 8px; min-height: 60px; }
-.task-meta { margin-top: 4px; }
+.task-head { display: flex; gap: 10px; align-items: center; }
+.task-title {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid transparent;
+  background: none;
+  padding: 3px 6px;
+  margin-left: -6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.task-title:hover { border-color: var(--border); }
+.task-title:focus { border-color: var(--accent); background: var(--bg); }
 
-/* Linkler */
+.status-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  border: 1px solid var(--st);
+  color: var(--st);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+.status-pill option { color: var(--text); background: var(--panel); }
+
+.task-actions { display: flex; gap: 2px; opacity: 0.55; transition: opacity 0.15s; }
+.task-actions button:first-child { min-width: 86px; }
+.task:hover .task-actions, .task:focus-within .task-actions { opacity: 1; }
+
+/* Not bloğu: başlıktan net ayrılsın */
+.task-note-wrap {
+  margin-top: 10px;
+  background: var(--note-bg);
+  border-left: 3px solid var(--note-edge);
+  border-radius: 0 6px 6px 0;
+  padding: 7px 10px 8px;
+}
+.note-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.task-note {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: none;
+  overflow: hidden;
+  min-height: 20px;
+}
+.task-note:focus { outline: none; }
+
+.task-meta { margin-top: 8px; font-size: 11px; }
+
+/* ---------- Bölünmüş görünüm (Notlar, Toplantılar) ---------- */
+.split { display: flex; gap: 20px; height: 100%; }
+.split aside { width: 270px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.split aside .list { overflow: auto; }
+.compact li {
+  padding: 9px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  margin-bottom: 2px;
+}
+.compact li:hover { background: var(--panel); }
+.compact li.active { background: var(--panel); border-color: var(--accent); }
+.compact .item-title { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compact .item-preview { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+.editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.title-input {
+  font-size: 18px;
+  font-weight: 600;
+  border-color: transparent;
+  padding: 4px 6px;
+}
+.title-input:hover { border-color: var(--border); }
+.editor-body textarea { flex: 1; min-height: 250px; resize: none; }
+#meeting-date { flex: 0 0 auto; }
+.empty { margin-top: 40px; text-align: center; }
+
+/* ---------- Linkler ---------- */
 .link {
   display: flex;
   gap: 10px;
   align-items: center;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: 8px;
+  padding: 10px 14px;
   margin-bottom: 8px;
+  box-shadow: var(--shadow);
 }
 .link .link-info { flex: 1; min-width: 0; cursor: pointer; }
-.link .link-name { font-weight: 500; color: var(--accent); }
+.link .link-name { font-weight: 600; color: var(--accent); }
+.link .link-info:hover .link-name { text-decoration: underline; }
 .link .link-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.link button { padding: 4px 8px; font-size: 12px; }
 
-/* Toplantılar */
-.split { display: flex; gap: 16px; height: 100%; }
-.split aside { width: 260px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
-.compact li {
-  padding: 8px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  border: 1px solid transparent;
+/* ---------- Bildirim ---------- */
+.toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
 }
-.compact li:hover { background: var(--panel); }
-.compact li.active { background: var(--panel); border-color: var(--accent); }
-.compact li .muted { display: block; }
-
-.editor { flex: 1; display: flex; flex-direction: column; }
-.editor-body { display: flex; flex-direction: column; gap: 10px; flex: 1; }
-.editor-body textarea { flex: 1; min-height: 250px; }
-#meeting-date { flex: 0 0 auto; }
-.empty { margin-top: 40px; text-align: center; }
