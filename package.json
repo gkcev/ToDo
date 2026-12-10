@@ -1,0 +1,15 @@
+{
+  "name": "todo-desktop",
+  "version": "1.0.0",
+  "description": "Basit masaüstü yapılacaklar ve toplantı notları uygulaması",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . ToDo --platform=darwin --out=dist --overwrite --app-bundle-id=com.local.todo --ignore=^/dist --ignore=README.md --ignore=^/node_modules"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@electron/packager": "^18.4.4",
+    "electron": "^33.4.11"
+  }
+}

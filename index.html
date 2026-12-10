@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>Yapılacaklar</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <nav class="tabs">
+    <button class="tab active" data-view="tasks">Görevler</button>
+    <button class="tab" data-view="meetings">Toplantı Notları</button>
+    <button class="tab" data-view="links">Önemli Linkler</button>
+  </nav>
+
+  <!-- LİNKLER -->
+  <section id="view-links" class="view">
+    <form id="link-form" class="row">
+      <input id="link-name" placeholder="Ad (ör. Timesheet)" autocomplete="off" />
+      <input id="link-url" placeholder="https://…" autocomplete="off" />
+      <button id="link-submit" type="submit">Ekle</button>
+    </form>
+    <ul id="link-list" class="list"></ul>
+  </section>
+
+  <!-- GÖREVLER -->
+  <section id="view-tasks" class="view active">
+    <form id="task-form" class="row">
+      <input id="task-title" placeholder="Yeni görev yaz ve Enter'a bas…" autocomplete="off" />
+      <button type="submit">Ekle</button>
+    </form>
+
+    <div class="row filters">
+      <label>Filtre:
+        <select id="task-filter">
+          <option value="all">Hepsi</option>
+          <option value="Yapılacak">Yapılacak</option>
+          <option value="Devam ediyor">Devam ediyor</option>
+          <option value="Beklemede">Beklemede</option>
+          <option value="Tamamlandı">Tamamlandı</option>
+        </select>
+      </label>
+      <span id="task-count" class="muted"></span>
+    </div>
+
+    <ul id="task-list" class="list"></ul>
+  </section>
+
+  <!-- TOPLANTI NOTLARI -->
+  <section id="view-meetings" class="view">
+    <div class="split">
+      <aside>
+        <button id="meeting-new" class="full">+ Yeni toplantı notu</button>
+        <ul id="meeting-list" class="list compact"></ul>
+      </aside>
+      <div id="meeting-editor" class="editor">
+        <p class="muted empty">Soldan bir toplantı seç ya da yenisini oluştur.</p>
+        <div class="editor-body hidden">
+          <div class="row">
+            <input id="meeting-title" placeholder="Toplantı başlığı" />
+            <input id="meeting-date" type="date" />
+          </div>
+          <input id="meeting-people" placeholder="Katılımcılar (virgülle)" />
+          <textarea id="meeting-notes" placeholder="Notlar, kararlar, aksiyonlar…"></textarea>
+          <div class="row end">
+            <span id="meeting-saved" class="muted"></span>
+            <button id="meeting-delete" class="danger">Sil</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
