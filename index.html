@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
   <title>Yapılacaklar</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -29,6 +29,7 @@
         <button class="chip" data-filter="Beklemede">Beklemede</button>
         <button class="chip" data-filter="Tamamlandı">Tamamlandı</button>
       </div>
+      <input id="task-search" class="search" type="search" placeholder="Görevlerde ara…  (⌘F)" autocomplete="off" />
       <span id="task-count" class="muted"></span>
     </div>
 
@@ -40,13 +41,14 @@
     <div class="split">
       <aside>
         <button id="note-new" class="primary full">+ Yeni not</button>
-        <input id="note-search" placeholder="Notlarda ara…" autocomplete="off" />
+        <input id="note-search" class="search" type="search" placeholder="Notlarda ara…  (⌘F)" autocomplete="off" />
         <ul id="note-list" class="list compact"></ul>
       </aside>
       <div id="note-editor" class="editor">
         <p class="muted empty">Soldan bir not seç ya da yenisini oluştur.</p>
         <div class="editor-body hidden">
           <input id="note-title" class="title-input" placeholder="Başlık" />
+          <div id="note-meta" class="muted editor-meta"></div>
           <div id="note-view" class="md-view hidden" title="Düzenlemek için çift tıkla"></div>
           <textarea id="note-body" placeholder="Bilgi, karar, hatırlatma…  (# başlık, - madde, **kalın**, | tablo |)"></textarea>
           <div class="row end">
@@ -65,6 +67,7 @@
     <div class="split">
       <aside>
         <button id="meeting-new" class="primary full">+ Yeni toplantı notu</button>
+        <input id="meeting-search" class="search" type="search" placeholder="Toplantılarda ara…  (⌘F)" autocomplete="off" />
         <ul id="meeting-list" class="list compact"></ul>
       </aside>
       <div id="meeting-editor" class="editor">
@@ -94,6 +97,7 @@
       <input id="link-url" placeholder="https://…" autocomplete="off" />
       <button id="link-submit" type="submit" class="primary">Ekle</button>
     </form>
+    <input id="link-search" class="search wide" type="search" placeholder="Linklerde ara…  (⌘F)" autocomplete="off" />
     <ul id="link-list" class="list"></ul>
   </section>
 

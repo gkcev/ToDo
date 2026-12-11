@@ -7,6 +7,8 @@ let selectedMeetingId = null;
 let editingLinkId = null;
 let saveTimer = null;
 let toastTimer = null;
+let dragTaskId = null;
+const openTaskNotes = new Set(); // bu oturumda notu açık bırakılan görevler
 
 const $ = (id) => document.getElementById(id);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -14,6 +16,9 @@ const nowIso = () => new Date().toISOString();
 const today = () => new Date().toISOString().slice(0, 10);
 const fmt = (iso) => new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('tr-TR');
+const norm = (s) => (s || '').toLocaleLowerCase('tr');
+const searchQuery = (id) => norm($(id).value.trim());
+const matches = (q, ...fields) => !q || fields.some((f) => norm(f).includes(q));
 
 function el(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -193,23 +198,67 @@ function taskToNote(task) {
   toast(`"${task.title}" Notlar'a taşındı`);
 }
 
+function moveTask(fromId, toId, after) {
+  if (!fromId || fromId === toId) return;
+  const from = data.tasks.findIndex((t) => t.id === fromId);
+  if (from < 0) return;
+  const [moved] = data.tasks.splice(from, 1);
+  let to = data.tasks.findIndex((t) => t.id === toId);
+  if (to < 0) { data.tasks.splice(from, 0, moved); return; }
+  if (after) to += 1;
+  data.tasks.splice(to, 0, moved);
+  save();
+  renderTasks();
+}
+
 function renderTasks() {
   const list = $('task-list');
   list.innerHTML = '';
   updateBadges();
 
-  const visible = data.tasks.filter((t) => taskFilter === 'all' || t.status === taskFilter);
+  const q = searchQuery('task-search');
+  const visible = data.tasks.filter((t) => (taskFilter === 'all' || t.status === taskFilter) && matches(q, t.title, t.note));
   const open = data.tasks.filter((t) => t.status !== 'Tamamlandı').length;
-  $('task-count').textContent = `${open} açık · ${data.tasks.length} toplam`;
+  $('task-count').textContent = q ? `${visible.length} sonuç` : `${open} açık · ${data.tasks.length} toplam`;
 
   if (!visible.length) {
-    list.append(el('p', { className: 'muted empty', textContent: data.tasks.length ? 'Bu filtrede görev yok.' : 'Henüz görev yok. Yukarıdan ekleyebilirsin.' }));
+    list.append(el('p', { className: 'muted empty', textContent: q ? 'Aramayla eşleşen görev yok.' : data.tasks.length ? 'Bu filtrede görev yok.' : 'Henüz görev yok. Yukarıdan ekleyebilirsin.' }));
     return;
   }
 
   for (const task of visible) {
     const li = el('li', { className: 'task' });
     li.dataset.status = task.status;
+
+    // Sürükle-bırak: yalnızca tutamaçtan tutunca sürüklenir (metin seçimi bozulmasın)
+    const handle = el('span', { className: 'drag-handle', textContent: '⠿', title: 'Sürükleyerek sırasını değiştir' });
+    handle.addEventListener('mousedown', () => { li.draggable = true; });
+    handle.addEventListener('mouseup', () => { li.draggable = false; });
+    li.addEventListener('dragstart', (e) => {
+      dragTaskId = task.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', task.id);
+      requestAnimationFrame(() => li.classList.add('dragging'));
+    });
+    li.addEventListener('dragend', () => {
+      dragTaskId = null;
+      li.draggable = false;
+      document.querySelectorAll('.task').forEach((x) => x.classList.remove('dragging', 'drop-before', 'drop-after'));
+    });
+    li.addEventListener('dragover', (e) => {
+      if (!dragTaskId || dragTaskId === task.id) return;
+      e.preventDefault();
+      const r = li.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      li.classList.toggle('drop-after', after);
+      li.classList.toggle('drop-before', !after);
+    });
+    li.addEventListener('dragleave', () => li.classList.remove('drop-before', 'drop-after'));
+    li.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const after = li.classList.contains('drop-after');
+      moveTask(dragTaskId, task.id, after);
+    });
 
     const title = el('input', { className: 'task-title', value: task.title, title: 'Başlığı düzenlemek için tıkla' });
     title.addEventListener('input', () => updateTask(task, { title: title.value }));
@@ -223,19 +272,29 @@ function renderTasks() {
 
     const noteWrap = el('div', { className: 'task-note-wrap' });
     const note = el('textarea', { className: 'task-note', placeholder: 'Not yaz…', value: task.note || '', rows: 1 });
-    noteWrap.append(el('div', { className: 'note-label', textContent: 'Not' }), note);
-    noteWrap.classList.toggle('hidden', !task.note);
+    const noteDate = el('span', { className: 'note-date' });
+    const showNoteDate = () => { noteDate.textContent = task.note && (task.noteUpdatedAt || task.updatedAt) ? ` · ${fmt(task.noteUpdatedAt || task.updatedAt)}` : ''; };
+    showNoteDate();
+    noteWrap.append(el('div', { className: 'note-label' }, 'Not', noteDate), note);
+    // Varsayılan: not gizli. Bu oturumda açılanlar yeniden çizimde açık kalır.
+    const startOpen = openTaskNotes.has(task.id);
+    noteWrap.classList.toggle('hidden', !startOpen);
 
-    const noteBtn = el('button', { className: 'ghost', textContent: task.note ? 'Notu gizle' : '+ Not', title: 'Not ekle / gizle' });
+    const closedLabel = () => (note.value ? 'Notu göster' : '+ Not');
+    const noteBtn = el('button', { className: 'ghost', textContent: startOpen ? 'Notu gizle' : closedLabel(), title: 'Notu göster / gizle' });
+    if (task.note) noteBtn.classList.add('has-note');
     noteBtn.addEventListener('click', () => {
       const hide = !noteWrap.classList.contains('hidden');
       noteWrap.classList.toggle('hidden', hide);
-      noteBtn.textContent = hide ? (note.value ? 'Notu göster' : '+ Not') : 'Notu gizle';
+      if (hide) openTaskNotes.delete(task.id); else openTaskNotes.add(task.id);
+      noteBtn.textContent = hide ? closedLabel() : 'Notu gizle';
       if (!hide) { autosize(note); note.focus(); }
     });
     note.addEventListener('input', () => {
       autosize(note);
-      updateTask(task, { note: note.value });
+      updateTask(task, { note: note.value, noteUpdatedAt: nowIso() });
+      noteBtn.classList.toggle('has-note', !!note.value);
+      showNoteDate();
     });
 
     const toNoteBtn = el('button', { className: 'ghost', textContent: 'Not\'a taşı', title: 'Bu bir görev değil, bilgi: Notlar sekmesine taşı' });
@@ -250,7 +309,7 @@ function renderTasks() {
     });
 
     const head = el('div', { className: 'task-head' },
-      title, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
+      handle, title, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
     const meta = el('div', { className: 'task-meta muted', textContent: `Oluşturuldu ${fmt(task.createdAt)} · Güncellendi ${fmt(task.updatedAt)}` });
 
     li.append(head, noteWrap, meta);
@@ -282,6 +341,7 @@ for (const [id, field] of [['note-title', 'title'], ['note-body', 'body']]) {
     if (!n) return;
     n[field] = $(id).value;
     n.updatedAt = nowIso();
+    showNoteMeta(n);
     save('note-saved');
     renderNoteList();
   });
@@ -312,21 +372,30 @@ function renderNoteList() {
   const list = $('note-list');
   list.innerHTML = '';
   updateBadges();
-  const q = $('note-search').value.trim().toLocaleLowerCase('tr');
-  const shown = data.notes.filter((n) => !q || `${n.title}\n${n.body}`.toLocaleLowerCase('tr').includes(q));
+  const q = searchQuery('note-search');
+  const shown = data.notes.filter((n) => matches(q, n.title, n.body));
   if (!shown.length) {
     list.append(el('p', { className: 'muted', textContent: q ? 'Eşleşen not yok.' : 'Henüz not yok.' }));
     return;
   }
   for (const n of shown) {
-    const preview = (n.body || '').split('\n').find((l) => l.trim()) || fmtDate(n.updatedAt);
+    const firstLine = (n.body || '').split('\n').map((l) => l.replace(/^[\s#>*•◦-]+/, '').trim()).find(Boolean) || '';
     const li = el('li', {},
       el('span', { className: 'item-title', textContent: n.title || '(başlıksız)' }),
-      el('span', { className: 'item-preview muted', textContent: preview }));
+      el('span', { className: 'item-preview muted' },
+        el('span', { className: 'item-date', textContent: n.updatedAt ? fmtDate(n.updatedAt) : '' }),
+        firstLine ? ' · ' + firstLine : ''));
     li.classList.toggle('active', n.id === selectedNoteId);
     li.addEventListener('click', () => { selectedNoteId = n.id; renderNotes(); });
     list.append(li);
   }
+}
+
+function showNoteMeta(n) {
+  const parts = [];
+  if (n.createdAt) parts.push(`Oluşturuldu ${fmt(n.createdAt)}`);
+  if (n.updatedAt) parts.push(`Güncellendi ${fmt(n.updatedAt)}`);
+  $('note-meta').textContent = parts.join(' · ');
 }
 
 function renderNotes() {
@@ -338,6 +407,7 @@ function renderNotes() {
   $('note-title').value = n.title;
   $('note-body').value = n.body || '';
   $('note-saved').textContent = '';
+  showNoteMeta(n);
   resetNoteMode(n.body);
 }
 
@@ -382,7 +452,14 @@ $('meeting-delete').addEventListener('click', () => {
 function renderMeetingList() {
   const list = $('meeting-list');
   list.innerHTML = '';
-  const sorted = [...data.meetings].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const q = searchQuery('meeting-search');
+  const sorted = [...data.meetings]
+    .filter((m) => matches(q, m.title, m.people, m.notes, m.date && fmtDate(m.date)))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  if (!sorted.length) {
+    list.append(el('p', { className: 'muted', textContent: q ? 'Eşleşen toplantı yok.' : 'Henüz toplantı notu yok.' }));
+    return;
+  }
   for (const m of sorted) {
     const li = el('li', {},
       el('span', { className: 'item-title', textContent: m.title || '(başlıksız)' }),
@@ -437,7 +514,14 @@ function renderLinks() {
     list.append(el('p', { className: 'muted empty', textContent: 'Henüz link yok. Timesheet, SharePoint gibi linklerini yukarıdan ekle.' }));
     return;
   }
-  data.links.forEach((link, i) => {
+  const q = searchQuery('link-search');
+  const shown = data.links.filter((l) => matches(q, l.name, l.url));
+  if (!shown.length) {
+    list.append(el('p', { className: 'muted empty', textContent: 'Aramayla eşleşen link yok.' }));
+    return;
+  }
+  shown.forEach((link) => {
+    const i = data.links.indexOf(link);
     const info = el('div', { className: 'link-info', title: 'Tarayıcıda aç' },
       el('span', { className: 'link-name', textContent: link.name }),
       el('span', { className: 'link-url muted', textContent: link.url }));
@@ -471,6 +555,25 @@ function renderLinks() {
     list.append(el('li', { className: 'link' }, info, up, edit, del));
   });
 }
+
+/* ---------- Arama ---------- */
+$('task-search').addEventListener('input', renderTasks);
+$('meeting-search').addEventListener('input', renderMeetingList);
+$('link-search').addEventListener('input', renderLinks);
+
+const SEARCH_BY_VIEW = { tasks: 'task-search', notes: 'note-search', meetings: 'meeting-search', links: 'link-search' };
+document.addEventListener('keydown', (e) => {
+  const box = document.activeElement;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    const view = document.querySelector('.tab.active')?.dataset.view;
+    const input = $(SEARCH_BY_VIEW[view]);
+    if (input) { input.focus(); input.select(); }
+  } else if (e.key === 'Escape' && box?.classList.contains('search') && box.value) {
+    box.value = '';
+    box.dispatchEvent(new Event('input'));
+  }
+});
 
 /* ---------- Başlat ---------- */
 (async () => {
