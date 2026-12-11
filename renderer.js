@@ -1,4 +1,6 @@
 const STATUSES = ['Yapılacak', 'Devam ediyor', 'Beklemede', 'Tamamlandı'];
+const PRIORITIES = ['Yüksek', 'Orta', 'Düşük'];
+const prioRank = (t) => { const i = PRIORITIES.indexOf(t.priority); return i < 0 ? 1 : i; }; // eski görevler: Orta
 
 let data = { tasks: [], notes: [], meetings: [], links: [] };
 let taskFilter = 'all';
@@ -169,7 +171,7 @@ $('task-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const title = $('task-title').value.trim();
   if (!title) return;
-  data.tasks.unshift({ id: uid(), title, status: 'Yapılacak', note: '', createdAt: nowIso(), updatedAt: nowIso() });
+  data.tasks.unshift({ id: uid(), title, status: 'Yapılacak', priority: $('task-priority').value, note: '', createdAt: nowIso(), updatedAt: nowIso() });
   $('task-title').value = '';
   save();
   renderTasks();
@@ -204,6 +206,12 @@ function moveTask(fromId, toId, after) {
   if (from < 0) return;
   const [moved] = data.tasks.splice(from, 1);
   let to = data.tasks.findIndex((t) => t.id === toId);
+  const target = data.tasks[to];
+  if (target && prioRank(target) !== prioRank(moved)) {
+    moved.priority = PRIORITIES[prioRank(target)];
+    moved.updatedAt = nowIso();
+    toast(`Öncelik: ${moved.priority}`);
+  }
   if (to < 0) { data.tasks.splice(from, 0, moved); return; }
   if (after) to += 1;
   data.tasks.splice(to, 0, moved);
@@ -217,7 +225,9 @@ function renderTasks() {
   updateBadges();
 
   const q = searchQuery('task-search');
-  const visible = data.tasks.filter((t) => (taskFilter === 'all' || t.status === taskFilter) && matches(q, t.title, t.note));
+  const visible = data.tasks
+    .filter((t) => (taskFilter === 'all' || t.status === taskFilter) && matches(q, t.title, t.note))
+    .sort((a, b) => prioRank(a) - prioRank(b)); // sort kararlı: aynı öncelikte sıra korunur
   const open = data.tasks.filter((t) => t.status !== 'Tamamlandı').length;
   $('task-count').textContent = q ? `${visible.length} sonuç` : `${open} açık · ${data.tasks.length} toplam`;
 
@@ -229,6 +239,7 @@ function renderTasks() {
   for (const task of visible) {
     const li = el('li', { className: 'task' });
     li.dataset.status = task.status;
+    li.dataset.priority = PRIORITIES[prioRank(task)];
 
     // Sürükle-bırak: yalnızca tutamaçtan tutunca sürüklenir (metin seçimi bozulmasın)
     const handle = el('span', { className: 'drag-handle', textContent: '⠿', title: 'Sürükleyerek sırasını değiştir' });
@@ -267,6 +278,13 @@ function renderTasks() {
     for (const s of STATUSES) status.append(el('option', { value: s, textContent: s, selected: s === task.status }));
     status.addEventListener('change', () => {
       updateTask(task, { status: status.value });
+      renderTasks();
+    });
+
+    const prio = el('select', { className: 'prio-pill', title: 'Öncelik (yüksekler otomatik en üstte)' });
+    for (const p of PRIORITIES) prio.append(el('option', { value: p, textContent: p, selected: p === PRIORITIES[prioRank(task)] }));
+    prio.addEventListener('change', () => {
+      updateTask(task, { priority: prio.value });
       renderTasks();
     });
 
@@ -309,7 +327,7 @@ function renderTasks() {
     });
 
     const head = el('div', { className: 'task-head' },
-      handle, title, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
+      handle, title, prio, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
     const meta = el('div', { className: 'task-meta muted', textContent: `Oluşturuldu ${fmt(task.createdAt)} · Güncellendi ${fmt(task.updatedAt)}` });
 
     li.append(head, noteWrap, meta);
@@ -350,7 +368,7 @@ for (const [id, field] of [['note-title', 'title'], ['note-body', 'body']]) {
 $('note-to-task').addEventListener('click', () => {
   const n = currentNote();
   if (!n) return;
-  data.tasks.unshift({ id: uid(), title: n.title || '(başlıksız)', status: 'Yapılacak', note: n.body, createdAt: n.createdAt, updatedAt: nowIso() });
+  data.tasks.unshift({ id: uid(), title: n.title || '(başlıksız)', status: 'Yapılacak', priority: 'Orta', note: n.body, createdAt: n.createdAt, updatedAt: nowIso() });
   data.notes = data.notes.filter((x) => x !== n);
   selectedNoteId = null;
   save();
