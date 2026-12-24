@@ -219,6 +219,8 @@ function moveTask(fromId, toId, after) {
   renderTasks();
 }
 
+const isDone = (t) => t.status === 'Tamamlandı';
+
 function renderTasks() {
   const list = $('task-list');
   list.innerHTML = '';
@@ -227,7 +229,8 @@ function renderTasks() {
   const q = searchQuery('task-search');
   const visible = data.tasks
     .filter((t) => (taskFilter === 'all' || t.status === taskFilter) && matches(q, t.title, t.note))
-    .sort((a, b) => prioRank(a) - prioRank(b)); // sort kararlı: aynı öncelikte sıra korunur
+    // Tamamlananlar en altta, sonra öncelik; sort kararlı: aynı grupta elle verilen sıra korunur
+    .sort((a, b) => isDone(a) - isDone(b) || prioRank(a) - prioRank(b));
   const open = data.tasks.filter((t) => t.status !== 'Tamamlandı').length;
   $('task-count').textContent = q ? `${visible.length} sonuç` : `${open} açık · ${data.tasks.length} toplam`;
 
@@ -236,7 +239,7 @@ function renderTasks() {
     return;
   }
 
-  for (const task of visible) {
+  for (const [i, task] of visible.entries()) {
     const li = el('li', { className: 'task' });
     li.dataset.status = task.status;
     li.dataset.priority = PRIORITIES[prioRank(task)];
@@ -258,6 +261,9 @@ function renderTasks() {
     });
     li.addEventListener('dragover', (e) => {
       if (!dragTaskId || dragTaskId === task.id) return;
+      // Açık ve tamamlanan görevler ayrı gruplar; aralarında sürükleme olmaz
+      const dragged = data.tasks.find((t) => t.id === dragTaskId);
+      if (!dragged || isDone(dragged) !== isDone(task)) return;
       e.preventDefault();
       const r = li.getBoundingClientRect();
       const after = e.clientY > r.top + r.height / 2;
@@ -271,8 +277,29 @@ function renderTasks() {
       moveTask(dragTaskId, task.id, after);
     });
 
-    const title = el('input', { className: 'task-title', value: task.title, title: 'Başlığı düzenlemek için tıkla' });
-    title.addEventListener('input', () => updateTask(task, { title: title.value }));
+    const num = el('span', { className: 'task-num', textContent: `${i + 1}.` });
+
+    // Kapalıyken "…" ile kısalan tek satır; tıklayınca tamamı görünen, düzenlenebilir kutu açılır.
+    const titleText = el('div', { className: 'task-title', textContent: task.title, tabIndex: 0, title: 'Tamamını okumak veya düzenlemek için tıkla' });
+    const title = el('textarea', { className: 'task-title-edit hidden', value: task.title, rows: 1 });
+    const openTitle = () => {
+      titleText.classList.add('hidden');
+      title.classList.remove('hidden');
+      title.focus();
+      title.setSelectionRange(title.value.length, title.value.length);
+    };
+    titleText.addEventListener('click', openTitle);
+    titleText.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); openTitle(); } });
+    title.addEventListener('input', () => updateTask(task, { title: title.value.replace(/\s*\n\s*/g, ' ') }));
+    title.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === 'Escape') && !e.isComposing) { e.preventDefault(); title.blur(); }
+    });
+    title.addEventListener('blur', () => {
+      if (document.activeElement === title) return; // başka uygulamaya geçildi: açık kalsın
+      title.value = titleText.textContent = task.title;
+      title.classList.add('hidden');
+      titleText.classList.remove('hidden');
+    });
 
     const status = el('select', { className: 'status-pill', title: 'Durum' });
     for (const s of STATUSES) status.append(el('option', { value: s, textContent: s, selected: s === task.status }));
@@ -327,7 +354,7 @@ function renderTasks() {
     });
 
     const head = el('div', { className: 'task-head' },
-      handle, title, prio, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
+      handle, num, titleText, title, prio, status, el('div', { className: 'task-actions' }, noteBtn, toNoteBtn, del));
     const meta = el('div', { className: 'task-meta muted', textContent: `Oluşturuldu ${fmt(task.createdAt)} · Güncellendi ${fmt(task.updatedAt)}` });
 
     li.append(head, noteWrap, meta);

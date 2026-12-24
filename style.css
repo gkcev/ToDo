@@ -155,18 +155,29 @@ textarea { resize: vertical; line-height: 1.5; }
 .task[data-status="Tamamlandı"] .task-title { text-decoration: line-through; color: var(--muted); }
 
 .task-head { display: flex; gap: 10px; align-items: center; }
-.task-title {
+.task-title, .task-title-edit {
   flex: 1;
   min-width: 0;
   border: 1px solid transparent;
-  background: none;
+  border-radius: 6px;
   padding: 3px 6px;
   margin-left: -6px;
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.4;
 }
+.task-title { cursor: text; min-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-title:hover { border-color: var(--border); }
-.task-title:focus { border-color: var(--accent); background: var(--bg); }
+.task-title-edit {
+  border-color: var(--accent);
+  background: var(--bg);
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  field-sizing: content;
+}
+.task-head:has(.task-title-edit:not(.hidden)) { align-items: flex-start; }
+.task-num { color: var(--muted); font-size: 13px; font-weight: 600; min-width: 20px; text-align: right; line-height: 29px; font-variant-numeric: tabular-nums; }
 
 .status-pill {
   appearance: none;
@@ -382,6 +393,6 @@ textarea { resize: vertical; line-height: 1.5; }
   cursor: pointer;
 }
 .prio-pill option { color: var(--text); background: var(--panel); }
-.task[data-priority="Yüksek"] .task-title { font-weight: 700; }
+.task[data-priority="Yüksek"] :is(.task-title, .task-title-edit) { font-weight: 700; }
 .task[data-priority="Düşük"]:not([data-status="Tamamlandı"]) .task-title { color: color-mix(in srgb, var(--text) 75%, var(--muted)); }
 #task-priority { flex: 0 0 auto; }
