@@ -39,6 +39,9 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  // Uygulama penceresi asla başka bir sayfaya gitmesin / yeni pencere açmasın
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 

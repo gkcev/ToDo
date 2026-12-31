@@ -83,11 +83,36 @@
             <input id="meeting-date" type="date" />
           </div>
           <input id="meeting-people" placeholder="Katılımcılar (virgülle)" />
-          <div id="meeting-view" class="md-view hidden" title="Düzenlemek için çift tıkla"></div>
-          <textarea id="meeting-notes" placeholder="Notlar, kararlar, aksiyonlar…  (# başlık, - madde, **kalın**, | tablo |)"></textarea>
+          <div id="meeting-toolbar" class="rich-toolbar" role="toolbar" aria-label="Biçimlendirme">
+            <select id="rt-block" title="Paragraf türü">
+              <option value="p">Normal metin</option>
+              <option value="h2">Büyük başlık</option>
+              <option value="h3">Başlık</option>
+              <option value="h4">Alt başlık</option>
+            </select>
+            <select id="rt-size" title="Yazı boyutu">
+              <option value="" selected disabled hidden>Boyut</option>
+              <option value="2">Küçük</option>
+              <option value="3">Normal</option>
+              <option value="5">Büyük</option>
+              <option value="6">Çok büyük</option>
+            </select>
+            <span class="rt-sep"></span>
+            <button data-cmd="bold" class="rt-btn" title="Kalın (⌘B)"><b>B</b></button>
+            <button data-cmd="italic" class="rt-btn" title="İtalik (⌘I)"><i>I</i></button>
+            <button data-cmd="underline" class="rt-btn" title="Altı çizili (⌘U)"><u>U</u></button>
+            <button data-cmd="strikeThrough" class="rt-btn" title="Üstü çizili"><s>S</s></button>
+            <span class="rt-sep"></span>
+            <span class="rt-group" id="rt-colors" title="Yazı rengi"><span class="rt-label">A</span></span>
+            <span class="rt-group" id="rt-marks" title="Vurgulama"><span class="rt-label">Vurgu</span></span>
+            <span class="rt-sep"></span>
+            <button data-cmd="insertUnorderedList" class="rt-btn" title="Madde işaretli liste">• Liste</button>
+            <button data-cmd="insertOrderedList" class="rt-btn" title="Numaralı liste">1. Liste</button>
+            <button data-cmd="removeFormat" class="rt-btn" title="Seçili metnin biçimini temizle">Temizle</button>
+          </div>
+          <div id="meeting-notes" class="md-view rich" contenteditable="true" spellcheck="false" data-placeholder="Notlar, kararlar, aksiyonlar… Seçip yukarıdan kalın, renk, boyut verebilirsin."></div>
           <div class="row end">
             <span id="meeting-saved" class="muted"></span>
-            <button id="meeting-mode" class="mode-btn">Düzenle</button>
             <button id="meeting-delete" class="danger">Sil</button>
           </div>
         </div>

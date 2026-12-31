@@ -70,7 +70,7 @@ function inline(text) {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) frag.append(el('strong', { textContent: part.slice(2, -2) }));
     else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) frag.append(el('code', { textContent: part.slice(1, -1) }));
     else if (URL_RE.test(part) && part.match(URL_RE)[0] === part) {
-      const a = el('a', { textContent: part, href: '#' });
+      const a = el('a', { textContent: part, href: part });
       a.addEventListener('click', (e) => { e.preventDefault(); window.store.openUrl(part); });
       frag.append(a);
     } else frag.append(part);
@@ -472,7 +472,6 @@ for (const [id, field] of [
   ['meeting-title', 'title'],
   ['meeting-date', 'date'],
   ['meeting-people', 'people'],
-  ['meeting-notes', 'notes'],
 ]) {
   $(id).addEventListener('input', () => {
     const m = currentMeeting();
@@ -483,7 +482,159 @@ for (const [id, field] of [
   });
 }
 
-const resetMeetingMode = makeModeToggle('meeting-view', 'meeting-notes', 'meeting-mode', () => currentMeeting()?.notes || '');
+/* ---------- Biçimli toplantı editörü ---------- */
+// İçerik HTML olarak saklanır; yüklerken, kaydederken ve yapıştırırken yalnızca izinli
+// etiketler/özellikler bırakılır (script, olay öznitelikleri vb. hiçbir zaman geçmez).
+const RICH_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'SPAN', 'FONT',
+  'UL', 'OL', 'LI', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'CODE', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'HR', 'A']);
+const RICH_DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'HEAD', 'TITLE', 'META',
+  'LINK', 'IMG', 'PICTURE', 'VIDEO', 'AUDIO', 'CANVAS', 'SVG', 'MATH', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'FORM']);
+const RICH_RENAME = { H1: 'H2', H5: 'H4', H6: 'H4' };
+const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i;
+const STYLE_OK = {
+  'background-color': (v) => COLOR_RE.test(v) && !/^rgba\([^)]*,\s*0\)$/.test(v),
+  color: (v) => COLOR_RE.test(v),
+};
+
+// paste: dışarıdan gelen renk/boyutları at (koyu modda okunmaz olabiliyor), kalın/liste/başlık kalsın
+function sanitizeRich(html, { paste = false } = {}) {
+  const src = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html').body;
+  const out = document.createElement('div');
+  const walk = (from, to) => {
+    for (const n of from.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) { to.append(document.createTextNode(n.nodeValue)); continue; }
+      if (n.nodeType !== Node.ELEMENT_NODE) continue;
+      const tag = RICH_RENAME[n.tagName] || n.tagName.toUpperCase();
+      if (RICH_DROP.has(tag)) continue;
+      if (!RICH_TAGS.has(tag)) { walk(n, to); continue; } // bilinmeyen etiketi aç, içeriği kalsın
+      const e = document.createElement(tag);
+      if (tag === 'A') {
+        const href = n.getAttribute('href') || '';
+        if (/^https?:\/\//i.test(href)) e.setAttribute('href', href);
+      }
+      if (tag === 'FONT' && !paste) {
+        const c = n.getAttribute('color'), s = n.getAttribute('size');
+        if (c && COLOR_RE.test(c)) e.setAttribute('color', c);
+        if (s && /^[1-7]$/.test(s)) e.setAttribute('size', s);
+      }
+      if ((tag === 'OL') && /^\d{1,4}$/.test(n.getAttribute('start') || '')) e.setAttribute('start', n.getAttribute('start'));
+      if (!paste && n.style) {
+        for (const [prop, ok] of Object.entries(STYLE_OK)) {
+          const v = n.style.getPropertyValue(prop).trim();
+          if (v && ok(v)) e.style.setProperty(prop, v);
+        }
+      }
+      if (paste && n.style) { // Word/Outlook kalın-italiği stil olarak verir
+        if (/^(bold|[6-9]00)$/.test(n.style.fontWeight) && tag === 'SPAN') { const b = document.createElement('B'); walk(n, b); to.append(b); continue; }
+        if (n.style.fontStyle === 'italic' && tag === 'SPAN') { const i = document.createElement('I'); walk(n, i); to.append(i); continue; }
+      }
+      walk(n, e);
+      if ((tag === 'SPAN' || tag === 'FONT') && !e.attributes.length) { to.append(...e.childNodes); continue; }
+      to.append(e);
+    }
+  };
+  walk(src, out);
+  return out.innerHTML;
+}
+
+const rich = $('meeting-notes');
+const RICH_COLORS = [['Varsayılan', ''], ['Kırmızı', '#e5484d'], ['Turuncu', '#f08c00'], ['Yeşil', '#30a46c'],
+  ['Mavi', '#3b82f6'], ['Mor', '#8e4ec6'], ['Pembe', '#e93d82'], ['Gri', '#8b8d98']];
+const RICH_MARKS = [['Vurgu yok', ''], ['Sarı', 'rgba(255, 200, 0, 0.35)'], ['Yeşil', 'rgba(48, 164, 108, 0.3)'],
+  ['Mavi', 'rgba(59, 130, 246, 0.28)'], ['Pembe', 'rgba(233, 61, 130, 0.28)']];
+const NO_COLOR = '#010203'; // "Varsayılan" için geçici işaret, hemen kaldırılır
+
+function saveRich() {
+  const m = currentMeeting();
+  if (!m) return;
+  m.html = sanitizeRich(rich.innerHTML);
+  m.notes = rich.innerText.trim(); // arama ve eski sürümle uyum için düz metin
+  save('meeting-saved');
+}
+
+function richCmd(cmd, value = null, css = false) {
+  rich.focus();
+  document.execCommand('styleWithCSS', false, css);
+  document.execCommand(cmd, false, value);
+  // "Varsayılan" rengi ve "Vurgu yok": işaret rengini temizle
+  rich.querySelectorAll(`font[color="${NO_COLOR}"]`).forEach((f) => f.removeAttribute('color'));
+  rich.querySelectorAll('[style]').forEach((x) => { if (/^(transparent|rgba\(0, 0, 0, 0\))$/.test(x.style.backgroundColor)) x.style.removeProperty('background-color'); });
+  rich.querySelectorAll('font:not([color]):not([size]), span:not([style]), span[style=""]').forEach((x) => x.replaceWith(...x.childNodes));
+  updateToolbar();
+  saveRich();
+}
+
+const keepSelection = (b) => b.addEventListener('mousedown', (e) => e.preventDefault());
+document.querySelectorAll('#meeting-toolbar .rt-btn').forEach((b) => {
+  keepSelection(b);
+  b.addEventListener('click', () => richCmd(b.dataset.cmd));
+});
+for (const [name, c] of RICH_COLORS) {
+  const b = el('button', { className: 'rt-swatch' + (c ? '' : ' none'), title: name });
+  b.style.setProperty('--sw', c || 'var(--text)');
+  keepSelection(b);
+  b.addEventListener('click', () => richCmd('foreColor', c || NO_COLOR));
+  $('rt-colors').append(b);
+}
+for (const [name, c] of RICH_MARKS) {
+  const b = el('button', { className: 'rt-swatch mark' + (c ? '' : ' none'), title: name });
+  b.style.setProperty('--sw', c || 'transparent');
+  keepSelection(b);
+  b.addEventListener('click', () => richCmd('hiliteColor', c || 'transparent', true));
+  $('rt-marks').append(b);
+}
+// Açılır listeler seçimi kaybettirir: odaklanmadan önce seçimi sakla, sonra geri koy
+let savedRange = null;
+const rememberRange = () => {
+  const s = getSelection();
+  if (s.rangeCount && rich.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange();
+};
+const restoreRange = () => {
+  rich.focus();
+  if (savedRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
+};
+for (const id of ['rt-block', 'rt-size']) $(id).addEventListener('mousedown', rememberRange);
+$('rt-block').addEventListener('change', (e) => { restoreRange(); richCmd('formatBlock', e.target.value); });
+$('rt-size').addEventListener('change', (e) => { restoreRange(); richCmd('fontSize', e.target.value); e.target.value = ''; });
+
+function updateToolbar() {
+  if (!rich.contains(getSelection().anchorNode)) return;
+  document.querySelectorAll('#meeting-toolbar .rt-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cmd !== 'removeFormat' && document.queryCommandState(b.dataset.cmd));
+  });
+  const block = (document.queryCommandValue('formatBlock') || '').toLowerCase();
+  $('rt-block').value = ['h2', 'h3', 'h4'].includes(block) ? block : 'p';
+}
+document.addEventListener('selectionchange', () => { rememberRange(); updateToolbar(); });
+
+rich.addEventListener('input', saveRich);
+rich.addEventListener('paste', (e) => {
+  const html = e.clipboardData.getData('text/html');
+  e.preventDefault();
+  if (html) document.execCommand('insertHTML', false, sanitizeRich(html, { paste: true }));
+  else document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+});
+rich.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') { // listede girinti
+    e.preventDefault();
+    document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+  }
+});
+// Linkler: ⌘ ile tıklayınca tarayıcıda açılır; düz tıklama düzenlemeye devam eder
+rich.addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (!a) return;
+  e.preventDefault();
+  if (e.metaKey || e.ctrlKey) window.store.openUrl(a.getAttribute('href') || '');
+});
+
+function loadRich(m) {
+  if (m.html != null) rich.innerHTML = sanitizeRich(m.html);
+  else if ((m.notes || '').trim()) { // eski markdown notu: biçimli hale çevir
+    renderMarkdown(m.notes, rich);
+    rich.innerHTML = sanitizeRich(rich.innerHTML);
+  } else rich.innerHTML = '';
+}
 
 $('meeting-delete').addEventListener('click', () => {
   const m = currentMeeting();
@@ -524,9 +675,8 @@ function renderMeetings() {
   $('meeting-title').value = m.title;
   $('meeting-date').value = m.date || '';
   $('meeting-people').value = m.people || '';
-  $('meeting-notes').value = m.notes || '';
   $('meeting-saved').textContent = '';
-  resetMeetingMode(m.notes);
+  loadRich(m);
 }
 
 /* ---------- Linkler ---------- */
